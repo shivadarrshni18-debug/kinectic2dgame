@@ -831,15 +831,17 @@
         const tubeBot = HEIGHT - 96;
         const tubeH = tubeBot - tubeTop;
 
-        // Hypsometer physics values (slight per-shaft variation + crank-powered heater)
-        const shaftOffset = (shaftIndex - 1) * 1.6;
+        // Hypsometer physics: boiling point = 100 - elevation / 300 (°C)
+        const shaftOffset = (shaftIndex - 1) * 1.2;
         const isSelected = shaftIndex === selectedTube;
         const heatRatio = tubeHeat[shaftIndex] / 100;
         const pRatio = Math.max(0.08, Math.min(1, pressure / 100));
         const hPa = Math.round(1013 * Math.exp(-altitude / 8400) + shaftOffset * 4);
-        const ambientBoilC = Math.max(55, 100 - altitude * 0.0033 + shaftOffset * 0.25);
-        const boilC = ambientBoilC + heatRatio * 38; // Faster cranking raises temperature up to +38°C
-        const tempRatio = Math.max(0.1, Math.min(1, (boilC - 50) / 85));
+        const boilingPoint = Math.max(40, 100 - altitude / 300);
+        const waterTemp = Math.min(115, boilingPoint - 12 + heatRatio * 34 + shaftOffset * 0.4);
+        const isBoiling = waterTemp >= boilingPoint;
+        const boilIntensity = isBoiling ? Math.min(1, (waterTemp - boilingPoint) / 14 + 0.25) : 0;
+        const tempRatio = Math.max(0.1, Math.min(1, (waterTemp - 40) / 75));
 
         ctx.save();
 
@@ -902,15 +904,32 @@
         ctx.lineTo(tx + tubeW / 2 - 3, waterTop - wave);
         ctx.stroke();
 
-        // Rising boiling bubbles inside water
-        ctx.fillStyle = 'rgba(235, 252, 255, 0.65)';
-        for (let b = 0; b < 3; b++) {
-          const prog = ((time * (0.45 + b * 0.12) + shaftIndex * 0.33 + b * 0.37) % 1);
+        // Rising bubbles inside water (vigorous when boiling)
+        const bubbleCount = isBoiling ? Math.round(6 + boilIntensity * 6) : 3;
+        const bubbleSpeed = isBoiling ? 1.15 + boilIntensity * 0.9 : 0.4;
+        ctx.fillStyle = isBoiling ? 'rgba(255, 255, 255, 0.85)' : 'rgba(235, 252, 255, 0.5)';
+        for (let b = 0; b < bubbleCount; b++) {
+          const prog = ((time * (bubbleSpeed + (b % 3) * 0.18) + shaftIndex * 0.33 + b * 0.27) % 1);
           const by = tubeBot - 8 - prog * Math.max(8, waterH - 10);
-          const bx = tx + Math.sin(time * 5 + b * 2 + shaftIndex) * 2.2;
+          const bx = tx + Math.sin(time * (isBoiling ? 10 : 5) + b * 2.1 + shaftIndex) * (isBoiling ? 3.5 : 2.0);
           ctx.beginPath();
-          ctx.arc(bx, by, 1.5 + (b === 0 ? 0.6 : 0), 0, Math.PI * 2);
+          ctx.arc(bx, by, (isBoiling ? 1.8 : 1.3) + (b % 2) * 0.8, 0, Math.PI * 2);
           ctx.fill();
+        }
+
+        // Rising steam puffs escaping from the top of the tube when boiling
+        if (isBoiling) {
+          const steamCount = Math.round(4 + boilIntensity * 4);
+          for (let s = 0; s < steamCount; s++) {
+            const sp = ((time * (0.75 + boilIntensity * 0.45) + s * 0.23 + shaftIndex * 0.4) % 1);
+            const sy = tubeTop - 4 - sp * 46;
+            const sx = tx + Math.sin(time * 3.8 + s * 1.9 + shaftIndex) * (4 + sp * 8);
+            const sr = 3.5 + sp * (6 + boilIntensity * 4);
+            ctx.fillStyle = `rgba(235, 248, 255, ${(1 - sp) * (0.42 + boilIntensity * 0.25)})`;
+            ctx.beginPath();
+            ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
 
         // Glass highlight reflection
@@ -952,9 +971,14 @@
         // Temperature & Pressure readouts
         ctx.textAlign = 'center';
         ctx.font = 'bold 9px monospace';
-        ctx.fillStyle = '#ff9b8f';
-        ctx.fillText(`${boilC.toFixed(0)}°C`, thX + 2, thTop - 6);
+        ctx.fillStyle = isBoiling ? '#ffd86b' : '#ff9b8f';
+        ctx.fillText(`${waterTemp.toFixed(0)}°C`, thX + 2, thTop - 6);
 
+        ctx.font = '8px monospace';
+        ctx.fillStyle = isBoiling ? '#6ef0d2' : 'rgba(220, 235, 250, 0.65)';
+        ctx.fillText(isBoiling ? 'BOILING!' : `B:${boilingPoint.toFixed(0)}°C`, thX + 4, thTop - 16);
+
+        ctx.font = 'bold 9px monospace';
         ctx.fillStyle = '#9ee7ff';
         ctx.fillText(`${hPa} hPa`, tx, tubeBot + 32);
         if (isSelected) {
