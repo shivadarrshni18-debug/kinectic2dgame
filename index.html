@@ -113,8 +113,8 @@
       }
 
       const LEVEL_CONFIG = {
-        1: { name: 'LEVEL 1', targetAlt: 1000, baseSpeed: 230, spawnScale: 1.0,  drainBase: 2.4 },
-        2: { name: 'LEVEL 2', targetAlt: 2500, baseSpeed: 290, spawnScale: 0.78, drainBase: 3.1 }
+        1: { name: 'LEVEL 1 • TUTORIAL', targetAlt: 600,  baseSpeed: 155, spawnScale: 1.6,  drainBase: 0.7, shaftCount: 1, stepCount: 3, calm: true },
+        2: { name: 'LEVEL 2',            targetAlt: 2500, baseSpeed: 290, spawnScale: 0.78, drainBase: 3.1, shaftCount: 3, stepCount: 5, calm: false }
       };
 
       // --- Input State ---
@@ -389,6 +389,7 @@
         const cfg = LEVEL_CONFIG[level];
         if (level === 1) {
           resetGame();
+          selectedTube = 0;
         } else {
           // Carry score & altitude into Level 2, refill pressure & clear hazards
           player.vx = 0;
@@ -640,7 +641,7 @@
         }
 
         spawnHazardTimer -= dt;
-        if (spawnHazardTimer <= 0) {
+        if (!cfg.calm && spawnHazardTimer <= 0) {
           const difficulty = Math.min(1, altitude / 6500);
           spawnHazardTimer = randRange(1.25 - difficulty * 0.52, 2.0 - difficulty * 0.65) * cfg.spawnScale;
           const isSquall = Math.random() < (level === 2 ? 0.48 : 0.36);
@@ -1081,9 +1082,13 @@
         drawGear(shafts[2] - 68, 430, 62, 14, -spin * 0.72, 'rgba(200, 160, 72, 0.13)', 36);
         drawGear(shafts[2] - 154, 488, 40, 9, spin * 1.18, 'rgba(110, 220, 200, 0.11)', 22);
 
-        // Three vertical shafts with elevation steps & highlighted current target
-        const targetAlt = LEVEL_CONFIG[level].targetAlt;
-        const stepCount = 5;
+        // Vertical shafts (Level 1 tutorial: 1 center shaft, 3 steps; Level 2: 3 shafts, 5 steps)
+        const cfg = LEVEL_CONFIG[level];
+        const activeShafts = cfg.shaftCount === 1
+          ? [shafts[1]]
+          : shafts;
+        const targetAlt = cfg.targetAlt;
+        const stepCount = cfg.stepCount;
         const stepAlt = targetAlt / stepCount;
         const currentStepIdx = Math.min(stepCount, Math.floor(altitude / stepAlt) + 1);
         const topY = 78;
@@ -1091,11 +1096,12 @@
         const usableH = botY - topY;
         const pulse = 0.65 + 0.35 * Math.sin(time * 5.2);
 
-        for (let i = 0; i < shafts.length; i++) {
-          const sx = shafts[i];
+        for (let i = 0; i < activeShafts.length; i++) {
+          const sx = activeShafts[i];
+          const tubeIdx = cfg.shaftCount === 1 ? 0 : i;
 
           // Shaft housing (highlighted when selected)
-          const isShaftSelected = i === selectedTube;
+          const isShaftSelected = tubeIdx === selectedTube;
           ctx.fillStyle = isShaftSelected ? 'rgba(42, 62, 92, 0.52)' : 'rgba(20, 34, 58, 0.36)';
           ctx.fillRect(sx - 12, 0, 24, HEIGHT);
 
@@ -1113,7 +1119,7 @@
           ctx.textAlign = 'center';
           ctx.font = 'bold 10px monospace';
           ctx.fillStyle = isShaftSelected ? '#ffd86b' : 'rgba(244, 239, 230, 0.45)';
-          ctx.fillText(`[${i + 1}]`, sx, 72);
+          ctx.fillText(cfg.shaftCount === 1 ? 'TUTORIAL' : `[${i + 1}]`, sx, 72);
 
           // Moving upward wind streaks inside each shaft
           ctx.strokeStyle = 'rgba(165, 235, 255, 0.16)';
@@ -1127,7 +1133,7 @@
           }
 
           // Barometric tube beside this shaft (water, heater, thermometer, pressure reading)
-          drawBarometricTube(sx - 42, i);
+          drawBarometricTube(sx - 42, tubeIdx);
 
           // Elevation step markers on this shaft
           for (let s = 1; s <= stepCount; s++) {
@@ -1441,6 +1447,39 @@
 
         // Moment crank dial (bottom-center of play column)
         drawMomentCrank();
+
+        // Level 1 calm tutorial on-screen hints panel
+        if (level === 1 && state === 'level1') {
+          drawTutorialHints();
+        }
+      }
+
+      function drawTutorialHints() {
+        const hx = PLAY_LEFT + 16;
+        const hy = 74;
+        const hw = 212;
+        const hh = 86;
+
+        ctx.save();
+        ctx.fillStyle = 'rgba(10, 16, 32, 0.78)';
+        ctx.strokeStyle = 'rgba(110, 240, 210, 0.5)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(hx, hy, hw, hh, 8);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.textAlign = 'left';
+        ctx.font = 'bold 10px monospace';
+        ctx.fillStyle = '#6ef0d2';
+        ctx.fillText('TUTORIAL HINTS (NO HAZARDS)', hx + 10, hy + 18);
+
+        ctx.font = '10px "Segoe UI", sans-serif';
+        ctx.fillStyle = '#f4efe6';
+        ctx.fillText('1. Crank A/D or drag to boil water', hx + 10, hy + 36);
+        ctx.fillText('2. Use W/S or drag ALIGN to T:°C', hx + 10, hy + 54);
+        ctx.fillText('3. Press SPACE to record reading', hx + 10, hy + 72);
+        ctx.restore();
       }
 
       function drawAlignmentSlider() {
