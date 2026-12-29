@@ -330,7 +330,10 @@
         strength: 1.0,     // 0.18..1.0
         state: 'steady',   // 'steady' | 'warning' | 'lull'
         timer: 8.0,
-        l1Triggered: false
+        l1Triggered: false,
+        zoneX: WIDTH / 2,  // Moving lull zone center (Level 2)
+        zoneW: 190,
+        zoneDir: 1
       };
 
       const clouds = [];
@@ -643,12 +646,32 @@
           score += 22 * dt;
         }
 
-        // Crank momentum powers the selected tube's heater, raising its temperature
+        // Crank momentum powers the selected tube's heater; moving lull zone drains any shaft it covers in Level 2
+        const playW = PLAY_RIGHT - PLAY_LEFT;
+        const shaftXs = [
+          PLAY_LEFT + playW * 0.2,
+          PLAY_LEFT + playW * 0.5,
+          PLAY_LEFT + playW * 0.8
+        ];
+        if (!cfg.calm) {
+          wind.zoneX += wind.zoneDir * 88 * dt;
+          if (wind.zoneX < shaftXs[0] - 10) {
+            wind.zoneX = shaftXs[0] - 10;
+            wind.zoneDir = 1;
+          } else if (wind.zoneX > shaftXs[2] + 10) {
+            wind.zoneX = shaftXs[2] + 10;
+            wind.zoneDir = -1;
+          }
+        }
         for (let i = 0; i < 3; i++) {
+          const inLullZone = !cfg.calm && Math.abs(shaftXs[i] - wind.zoneX) <= wind.zoneW / 2;
           if (i === selectedTube) {
             tubeHeat[i] += (crank.momentum - tubeHeat[i]) * Math.min(1, dt * 3.2);
           } else {
             tubeHeat[i] = Math.max(0, tubeHeat[i] - 10 * dt);
+          }
+          if (inLullZone) {
+            tubeHeat[i] = Math.max(0, tubeHeat[i] - 16 * dt);
           }
         }
 
@@ -1254,7 +1277,31 @@
           }
         }
 
-        // Spinning wind turbines attached to the three vertical shafts
+        // Moving Lull Zone in Level 2 (drains any shaft it covers)
+        if (!cfg.calm) {
+          const zx = wind.zoneX - wind.zoneW / 2;
+          const zPulse = 0.5 + 0.5 * Math.sin(time * 5);
+          ctx.save();
+          ctx.fillStyle = `rgba(185, 48, 68, ${0.14 + 0.06 * zPulse})`;
+          ctx.fillRect(zx, 0, wind.zoneW, HEIGHT);
+          ctx.strokeStyle = `rgba(255, 107, 107, ${0.42 + 0.25 * zPulse})`;
+          ctx.lineWidth = 2;
+          ctx.setLineDash([8, 6]);
+          ctx.beginPath();
+          ctx.moveTo(zx, 0);
+          ctx.lineTo(zx, HEIGHT);
+          ctx.moveTo(zx + wind.zoneW, 0);
+          ctx.lineTo(zx + wind.zoneW, HEIGHT);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.textAlign = 'center';
+          ctx.font = 'bold 10px monospace';
+          ctx.fillStyle = '#ff8b8b';
+          ctx.fillText('LULL ZONE', wind.zoneX, HEIGHT - 16);
+          ctx.restore();
+        }
+
+        // Spin turbines attached to the vertical shafts
         drawTurbine(shafts[0], 190, 68, 5, spin * 1.1);
         drawTurbine(shafts[1], 330, 82, 6, -spin * 0.92);
         drawTurbine(shafts[2], 140, 62, 5, spin * 1.25);
