@@ -214,6 +214,7 @@
 
       function crankWithKey(dir) {
         if (state !== 'level1' && state !== 'level2') return;
+        if (isCrankSubmerged()) return;
         if (crank.lastKey !== dir) {
           crank.lastKey = dir;
           crank.momentum = Math.min(100, crank.momentum + 14);
@@ -229,7 +230,7 @@
         pointerX = pt.x;
 
         const distToCrank = Math.hypot(pt.x - crank.x, pt.y - crank.y);
-        if ((state === 'level1' || state === 'level2') && distToCrank <= crank.radius + 26) {
+        if ((state === 'level1' || state === 'level2') && !isCrankSubmerged() && distToCrank <= crank.radius + 26) {
           crank.dragging = true;
           crank.lastAngle = Math.atan2(pt.y - crank.y, pt.x - crank.x);
           return;
@@ -336,6 +337,22 @@
         zoneDir: 1
       };
 
+      // Rising flood water (rises every 10s with a countdown, disables submerged lower controls)
+      const flood = {
+        level: 0,          // height in px from bottom
+        timer: 10.0,       // countdown seconds until next rise
+        step: 26,          // px rise per 10s
+        maxLevel: 210
+      };
+
+      function getWaterY() {
+        return HEIGHT - flood.level;
+      }
+
+      function isCrankSubmerged() {
+        return flood.level > 0 && getWaterY() <= crank.y + 10;
+      }
+
       const clouds = [];
       const stars = [];
       const entities = []; // rings, crystals, hazards
@@ -392,6 +409,9 @@
         wind.state = 'steady';
         wind.timer = 8.0;
         wind.l1Triggered = false;
+
+        flood.level = 0;
+        flood.timer = 10.0;
       }
 
       function saveHighScore() {
@@ -689,6 +709,20 @@
         if (comboTimer > 0) {
           comboTimer -= dt;
           if (comboTimer <= 0) combo = 0;
+        }
+
+        // Rising flood water countdown (every 10s, raises water level & disables submerged lower controls)
+        flood.timer -= dt;
+        if (flood.timer <= 0) {
+          flood.timer = 10.0;
+          if (flood.level < flood.maxLevel) {
+            flood.level = Math.min(flood.maxLevel, flood.level + flood.step);
+            addFloatText(WIDTH / 2, getWaterY() - 16, 'WATER RISING!', '#6ec6ff');
+            playTone(190, 0.22, 'sine', 0.06, 140);
+          }
+        }
+        if (isCrankSubmerged()) {
+          crank.dragging = false;
         }
 
         // Ambient exhaust trail
@@ -1561,6 +1595,7 @@
         ctx.fillText(muted ? 'M: MUTE ON' : 'M: SOUND', (PLAY_RIGHT + WIDTH) / 2, HEIGHT - 16);
 
         // Moment crank dial (bottom-center of play column)
+        drawFloodWater();
         drawMomentCrank();
 
         // Wind meter & stalling gust lull warning
@@ -1727,14 +1762,47 @@
         ctx.restore();
       }
 
+      function drawFloodWater() {
+        const wy = getWaterY();
+
+        ctx.save();
+        if (flood.level > 0) {
+          const wGrad = ctx.createLinearGradient(0, wy, 0, HEIGHT);
+          wGrad.addColorStop(0, 'rgba(42, 138, 218, 0.42)');
+          wGrad.addColorStop(1, 'rgba(18, 62, 122, 0.72)');
+          ctx.fillStyle = wGrad;
+          ctx.fillRect(PLAY_LEFT, wy, PLAY_RIGHT - PLAY_LEFT, flood.level);
+
+          // Shimmering wave crest
+          ctx.strokeStyle = 'rgba(165, 230, 255, 0.85)';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          for (let x = PLAY_LEFT; x <= PLAY_RIGHT; x += 24) {
+            const waveY = wy + Math.sin(time * 3.5 + x * 0.04) * 3;
+            if (x === PLAY_LEFT) ctx.moveTo(x, waveY);
+            else ctx.lineTo(x, waveY);
+          }
+          ctx.stroke();
+        }
+
+        // Water rise countdown badge
+        ctx.textAlign = 'left';
+        ctx.font = 'bold 10px monospace';
+        ctx.fillStyle = flood.timer <= 3 ? '#ff9f43' : '#9ee7ff';
+        ctx.fillText(`WATER RISE IN ${flood.timer.toFixed(1)}s`, PLAY_LEFT + 16, HEIGHT - 14);
+        ctx.restore();
+      }
+
       function drawMomentCrank() {
         const cx = crank.x;
         const cy = crank.y;
         const r = crank.radius;
         const ratio = crank.momentum / 100;
+        const submerged = isCrankSubmerged();
 
         ctx.save();
         ctx.translate(cx, cy);
+        if (submerged) ctx.globalAlpha = 0.42;
 
         // Housing disk
         ctx.fillStyle = 'rgba(10, 16, 32, 0.78)';
@@ -1783,10 +1851,10 @@
         // Labels
         ctx.textAlign = 'center';
         ctx.font = 'bold 9px monospace';
-        ctx.fillStyle = '#e5c158';
-        ctx.fillText(`MOMENT CRANK → TUBE ${selectedTube + 1}`, 0, -r - 16);
+        ctx.fillStyle = submerged ? '#ff6b6b' : '#e5c158';
+        ctx.fillText(submerged ? 'CRANK SUBMERGED (DISABLED)' : `MOMENT CRANK → TUBE ${selectedTube + 1}`, 0, -r - 16);
         ctx.fillStyle = ratio > 0.65 ? '#6ef0d2' : '#f4efe6';
-        ctx.fillText(`${Math.round(crank.momentum)}%  [1/2/3 Tube]`, 0, r + 22);
+        ctx.fillText(submerged ? 'FLOODED' : `${Math.round(crank.momentum)}%  [1/2/3 Tube]`, 0, r + 22);
 
         ctx.restore();
       }
