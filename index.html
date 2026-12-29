@@ -132,6 +132,10 @@
 
         if (code === 'KeyM') {
           muted = !muted;
+        } else if (code === 'KeyF' && (state === 'level1' || state === 'level2')) {
+          activatePump();
+        } else if (code === 'KeyE' && (state === 'level1' || state === 'level2')) {
+          pullBackupLever();
         } else if (code === 'Digit1') {
           selectedTube = 0;
           playTone(360, 0.06, 'sine', 0.05, 420);
@@ -228,6 +232,18 @@
         const pt = pointerToCanvas(e.clientX, e.clientY);
         pointerActive = true;
         pointerX = pt.x;
+
+        // Upper backup lever & water pump button clicks
+        if (state === 'level1' || state === 'level2') {
+          if (Math.hypot(pt.x - backupBtn.x, pt.y - backupBtn.y) <= backupBtn.r + 8) {
+            pullBackupLever();
+            return;
+          }
+          if (Math.hypot(pt.x - pumpBtn.x, pt.y - pumpBtn.y) <= pumpBtn.r + 8) {
+            activatePump();
+            return;
+          }
+        }
 
         const distToCrank = Math.hypot(pt.x - crank.x, pt.y - crank.y);
         if ((state === 'level1' || state === 'level2') && !isCrankSubmerged() && distToCrank <= crank.radius + 26) {
@@ -342,8 +358,31 @@
         level: 0,          // height in px from bottom
         timer: 10.0,       // countdown seconds until next rise
         step: 26,          // px rise per 10s
-        maxLevel: 210
+        maxLevel: 210,
+        pumpCooldown: 0,   // seconds remaining
+        pumpMaxCd: 8.0
       };
+
+      const backupBtn = { x: PLAY_LEFT + 56, y: 216, r: 24 };
+      const pumpBtn = { x: PLAY_RIGHT - 56, y: 216, r: 24 };
+
+      function activatePump() {
+        if (state !== 'level1' && state !== 'level2') return;
+        if (flood.pumpCooldown > 0 || flood.level <= 0) return;
+        flood.level = Math.max(0, flood.level - 58);
+        flood.pumpCooldown = flood.pumpMaxCd;
+        addFloatText(pumpBtn.x, pumpBtn.y - 32, 'PUMPED -58px!', '#6ef0d2');
+        spawnBurst(pumpBtn.x, pumpBtn.y, '#6ec6ff', 14);
+        playTone(260, 0.22, 'triangle', 0.08, 480);
+      }
+
+      function pullBackupLever() {
+        if (state !== 'level1' && state !== 'level2') return;
+        crank.momentum = Math.min(100, crank.momentum + 18);
+        crank.angle += 0.72;
+        addFloatText(backupBtn.x, backupBtn.y - 32, 'BACKUP +18%', '#ffd86b');
+        playTone(320 + crank.momentum * 2.5, 0.08, 'triangle', 0.06, 440 + crank.momentum * 2.5);
+      }
 
       function getWaterY() {
         return HEIGHT - flood.level;
@@ -412,6 +451,7 @@
 
         flood.level = 0;
         flood.timer = 10.0;
+        flood.pumpCooldown = 0;
       }
 
       function saveHighScore() {
@@ -723,6 +763,9 @@
         }
         if (isCrankSubmerged()) {
           crank.dragging = false;
+        }
+        if (flood.pumpCooldown > 0) {
+          flood.pumpCooldown = Math.max(0, flood.pumpCooldown - dt);
         }
 
         // Ambient exhaust trail
@@ -1594,6 +1637,9 @@
         ctx.font = '10px "Segoe UI", sans-serif';
         ctx.fillText(muted ? 'M: MUTE ON' : 'M: SOUND', (PLAY_RIGHT + WIDTH) / 2, HEIGHT - 16);
 
+        // Upper backup lever & water drain pump
+        drawUpperControls();
+
         // Moment crank dial (bottom-center of play column)
         drawFloodWater();
         drawMomentCrank();
@@ -1759,6 +1805,55 @@
         ctx.fillStyle = '#ff9b8f';
         ctx.font = '8px monospace';
         ctx.fillText(`T:${targetBoil.toFixed(0)}°`, x, bot + 30);
+        ctx.restore();
+      }
+
+      function drawUpperControls() {
+        // Upper Backup Lever [E]
+        const sub = isCrankSubmerged();
+        ctx.save();
+        ctx.translate(backupBtn.x, backupBtn.y);
+        ctx.fillStyle = sub ? 'rgba(255, 216, 107, 0.22)' : 'rgba(10, 16, 32, 0.72)';
+        ctx.strokeStyle = sub ? '#ffd86b' : 'rgba(229, 193, 88, 0.5)';
+        ctx.lineWidth = sub ? 2.5 : 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, backupBtn.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 9px monospace';
+        ctx.fillStyle = sub ? '#ffd86b' : '#f4efe6';
+        ctx.fillText('BACKUP', 0, -2);
+        ctx.fillStyle = '#9ee7ff';
+        ctx.fillText('[E]', 0, 10);
+        ctx.restore();
+
+        // Water Pump [F] with cooldown
+        const cd = flood.pumpCooldown;
+        const ready = cd <= 0 && flood.level > 0;
+        ctx.save();
+        ctx.translate(pumpBtn.x, pumpBtn.y);
+        ctx.fillStyle = ready ? 'rgba(110, 240, 210, 0.2)' : 'rgba(10, 16, 32, 0.72)';
+        ctx.strokeStyle = ready ? '#6ef0d2' : (cd > 0 ? 'rgba(255, 159, 67, 0.55)' : 'rgba(229, 193, 88, 0.35)');
+        ctx.lineWidth = ready ? 2.5 : 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, pumpBtn.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        if (cd > 0) {
+          const frac = cd / flood.pumpMaxCd;
+          ctx.strokeStyle = '#ff9f43';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(0, 0, pumpBtn.r - 4, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
+          ctx.stroke();
+        }
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 9px monospace';
+        ctx.fillStyle = ready ? '#6ef0d2' : '#f4efe6';
+        ctx.fillText('PUMP', 0, -2);
+        ctx.fillStyle = cd > 0 ? '#ff9f43' : '#9ee7ff';
+        ctx.fillText(cd > 0 ? `${cd.toFixed(1)}s` : '[F]', 0, 10);
         ctx.restore();
       }
 
