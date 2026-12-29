@@ -731,6 +731,130 @@
         ctx.restore();
       }
 
+      function drawBarometricTube(tx, shaftIndex) {
+        const tubeW = 14;
+        const tubeTop = 104;
+        const tubeBot = HEIGHT - 96;
+        const tubeH = tubeBot - tubeTop;
+
+        // Hypsometer physics values (slight per-shaft variation for visual richness)
+        const shaftOffset = (shaftIndex - 1) * 1.6;
+        const pRatio = Math.max(0.08, Math.min(1, pressure / 100));
+        const hPa = Math.round(1013 * Math.exp(-altitude / 8400) + shaftOffset * 4);
+        const boilC = Math.max(55, 100 - altitude * 0.0033 + shaftOffset * 0.25);
+        const tempRatio = Math.max(0.1, Math.min(1, (boilC - 50) / 55));
+
+        ctx.save();
+
+        // Heater base & glowing coil
+        const heaterGlow = 0.4 + 0.4 * Math.sin(time * 6 + shaftIndex * 2) * pRatio;
+        ctx.fillStyle = 'rgba(32, 26, 24, 0.85)';
+        ctx.strokeStyle = 'rgba(229, 193, 88, 0.45)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(tx - 11, tubeBot + 2, 22, 18, 4);
+        ctx.fill();
+        ctx.stroke();
+
+        // Glowing heater coil zigzag
+        ctx.strokeStyle = `rgba(255, ${Math.round(110 + 90 * heaterGlow)}, 55, ${0.55 + 0.45 * pRatio})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(tx - 7, tubeBot + 11);
+        ctx.lineTo(tx - 4, tubeBot + 7);
+        ctx.lineTo(tx, tubeBot + 14);
+        ctx.lineTo(tx + 4, tubeBot + 7);
+        ctx.lineTo(tx + 7, tubeBot + 11);
+        ctx.stroke();
+
+        // Glass tube outer shell
+        ctx.fillStyle = 'rgba(12, 22, 42, 0.55)';
+        ctx.strokeStyle = 'rgba(200, 230, 255, 0.38)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(tx - tubeW / 2, tubeTop, tubeW, tubeH, tubeW / 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Water column inside tube
+        const waterH = Math.max(18, (tubeH - 12) * pRatio);
+        const waterTop = tubeBot - 4 - waterH;
+        const wGrad = ctx.createLinearGradient(0, tubeBot, 0, waterTop);
+        wGrad.addColorStop(0, 'rgba(38, 128, 210, 0.72)');
+        wGrad.addColorStop(1, 'rgba(110, 230, 245, 0.65)');
+        ctx.fillStyle = wGrad;
+        ctx.beginPath();
+        ctx.roundRect(tx - tubeW / 2 + 2.5, waterTop, tubeW - 5, waterH, 4);
+        ctx.fill();
+
+        // Animated water meniscus shimmer
+        const wave = Math.sin(time * 4 + shaftIndex * 1.7) * 1.8;
+        ctx.strokeStyle = 'rgba(220, 250, 255, 0.75)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(tx - tubeW / 2 + 3, waterTop + wave);
+        ctx.lineTo(tx + tubeW / 2 - 3, waterTop - wave);
+        ctx.stroke();
+
+        // Rising boiling bubbles inside water
+        ctx.fillStyle = 'rgba(235, 252, 255, 0.65)';
+        for (let b = 0; b < 3; b++) {
+          const prog = ((time * (0.45 + b * 0.12) + shaftIndex * 0.33 + b * 0.37) % 1);
+          const by = tubeBot - 8 - prog * Math.max(8, waterH - 10);
+          const bx = tx + Math.sin(time * 5 + b * 2 + shaftIndex) * 2.2;
+          ctx.beginPath();
+          ctx.arc(bx, by, 1.5 + (b === 0 ? 0.6 : 0), 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Glass highlight reflection
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(tx - tubeW / 2 + 3, tubeTop + 10);
+        ctx.lineTo(tx - tubeW / 2 + 3, tubeBot - 10);
+        ctx.stroke();
+
+        // Side thermometer mounted right of the tube
+        const thX = tx + 13;
+        const thTop = tubeTop + 34;
+        const thBot = tubeBot - 14;
+        const thH = thBot - thTop;
+
+        ctx.strokeStyle = 'rgba(220, 230, 245, 0.48)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(thX, thTop);
+        ctx.lineTo(thX, thBot);
+        ctx.stroke();
+
+        // Mercury column
+        const mercH = Math.max(6, thH * tempRatio);
+        ctx.strokeStyle = '#ff6b6b';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(thX, thBot);
+        ctx.lineTo(thX, thBot - mercH);
+        ctx.stroke();
+
+        // Thermometer bulb
+        ctx.fillStyle = '#ff6b6b';
+        ctx.beginPath();
+        ctx.arc(thX, thBot + 3, 3.8, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Temperature & Pressure readouts
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 9px monospace';
+        ctx.fillStyle = '#ff9b8f';
+        ctx.fillText(`${boilC.toFixed(0)}°C`, thX + 2, thTop - 6);
+
+        ctx.fillStyle = '#9ee7ff';
+        ctx.fillText(`${hPa} hPa`, tx, tubeBot + 32);
+
+        ctx.restore();
+      }
+
       function drawKineticSculpture() {
         const playW = PLAY_RIGHT - PLAY_LEFT;
         const shafts = [
@@ -797,6 +921,9 @@
             ctx.lineTo(sx, y - 36);
             ctx.stroke();
           }
+
+          // Barometric tube beside this shaft (water, heater, thermometer, pressure reading)
+          drawBarometricTube(sx - 42, i);
 
           // Elevation step markers on this shaft
           for (let s = 1; s <= stepCount; s++) {
