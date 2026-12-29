@@ -112,6 +112,11 @@
         osc.stop(now + duration);
       }
 
+      const LEVEL_CONFIG = {
+        1: { name: 'LEVEL 1', targetAlt: 1000, baseSpeed: 230, spawnScale: 1.0,  drainBase: 2.4 },
+        2: { name: 'LEVEL 2', targetAlt: 2500, baseSpeed: 290, spawnScale: 0.78, drainBase: 3.1 }
+      };
+
       // --- Input State ---
       const keys = Object.create(null);
       let pointerActive = false;
@@ -127,13 +132,26 @@
 
         if (code === 'KeyM') {
           muted = !muted;
-        } else if (code === 'KeyP' && (state === 'playing' || state === 'paused')) {
-          state = state === 'playing' ? 'paused' : 'playing';
-        } else if ((code === 'Enter' || code === 'Space') && state === 'title') {
-          startGame();
-        } else if ((code === 'Enter' || code === 'Space' || code === 'KeyR') && state === 'gameover') {
-          startGame();
-        } else if ((code === 'Space' || code === 'ArrowUp' || code === 'KeyW') && state === 'playing') {
+        } else if (code === 'KeyP' && (state === 'level1' || state === 'level2' || state === 'paused')) {
+          if (state === 'paused') {
+            state = level === 1 ? 'level1' : 'level2';
+          } else {
+            state = 'paused';
+          }
+        } else if (code === 'KeyH' && state === 'title') {
+          state = 'howto';
+          playTone(420, 0.1, 'triangle', 0.06, 560);
+        } else if ((code === 'Escape' || code === 'KeyB') && state === 'howto') {
+          state = 'title';
+        } else if (code === 'KeyT' && (state === 'paused' || state === 'win' || state === 'lose' || state === 'levelcomplete')) {
+          state = 'title';
+        } else if ((code === 'Enter' || code === 'Space') && (state === 'title' || state === 'howto')) {
+          startLevel(1);
+        } else if ((code === 'Enter' || code === 'Space') && state === 'levelcomplete') {
+          startLevel(2);
+        } else if ((code === 'Enter' || code === 'Space' || code === 'KeyR') && (state === 'win' || state === 'lose')) {
+          startLevel(1);
+        } else if ((code === 'Space' || code === 'ArrowUp' || code === 'KeyW') && (state === 'level1' || state === 'level2')) {
           triggerSteamPulse();
         }
       });
@@ -151,9 +169,11 @@
         ensureAudio();
         pointerActive = true;
         pointerX = clientToCanvasX(e.clientX);
-        if (state === 'title' || state === 'gameover') {
-          startGame();
-        } else if (state === 'playing') {
+        if (state === 'title' || state === 'howto' || state === 'win' || state === 'lose') {
+          startLevel(1);
+        } else if (state === 'levelcomplete') {
+          startLevel(2);
+        } else if (state === 'level1' || state === 'level2') {
           triggerSteamPulse();
         }
       });
@@ -167,7 +187,9 @@
       });
 
       // --- Game State ---
-      let state = 'title'; // 'title' | 'playing' | 'paused' | 'gameover'
+      // 'title' | 'howto' | 'level1' | 'level2' | 'levelcomplete' | 'win' | 'lose' | 'paused'
+      let state = 'title';
+      let level = 1;
       let highScore = Number(localStorage.getItem('kinectic_hypsometer_best') || 0);
       let time = 0;
 
@@ -245,10 +267,36 @@
         spawnHazardTimer = 1.6;
       }
 
-      function startGame() {
-        resetGame();
-        state = 'playing';
-        playTone(320, 0.16, 'triangle', 0.09, 640);
+      function saveHighScore() {
+        const finalScore = Math.floor(score);
+        if (finalScore > highScore) {
+          highScore = finalScore;
+          localStorage.setItem('kinectic_hypsometer_best', String(highScore));
+        }
+      }
+
+      function startLevel(lvl) {
+        level = lvl;
+        const cfg = LEVEL_CONFIG[level];
+        if (level === 1) {
+          resetGame();
+        } else {
+          // Carry score & altitude into Level 2, refill pressure & clear hazards
+          player.vx = 0;
+          player.tilt = 0;
+          player.invuln = 1.0;
+          player.pulseTimer = 0;
+          speed = cfg.baseSpeed;
+          pressure = Math.min(100, Math.max(pressure, 80));
+          entities.length = 0;
+          particles.length = 0;
+          floatTexts.length = 0;
+          spawnRingTimer = 0.6;
+          spawnCrystalTimer = 1.1;
+          spawnHazardTimer = 1.2;
+        }
+        state = level === 1 ? 'level1' : 'level2';
+        playTone(320 + level * 80, 0.18, 'triangle', 0.09, 640 + level * 120);
       }
 
       function triggerSteamPulse() {
@@ -316,8 +364,9 @@
       function update(dt) {
         time += dt;
 
-        // Ambient clouds and stars always scroll softly on title screen too
-        const scrollSpeed = state === 'playing' ? speed : (state === 'paused' ? 0 : 75);
+        // Ambient clouds and stars always scroll softly on non-active screens
+        const isPlaying = state === 'level1' || state === 'level2';
+        const scrollSpeed = isPlaying ? speed : (state === 'paused' ? 0 : 75);
 
         for (const c of clouds) {
           c.y += scrollSpeed * c.depth * 0.45 * dt;
@@ -334,7 +383,9 @@
           }
         }
 
-        if (state !== 'playing') return;
+        if (!isPlaying) return;
+
+        const cfg = LEVEL_CONFIG[level];
 
         // Screen shake decay
         if (shakeTime > 0) {
@@ -376,13 +427,13 @@
         if (player.pulseTimer > 0) player.pulseTimer = Math.max(0, player.pulseTimer - dt);
 
         // Speed & altitude progression
-        const baseTarget = 225 + Math.min(200, altitude * 0.018);
+        const baseTarget = cfg.baseSpeed + Math.min(200, altitude * 0.018);
         speed += (baseTarget - speed) * Math.min(1, dt * 1.4);
         altitude += speed * 0.28 * dt;
         score += speed * 0.05 * dt;
 
         // Natural pressure consumption (hypsometer boiling drop with altitude)
-        const drainRate = 2.6 + Math.min(4.2, altitude * 0.00045);
+        const drainRate = cfg.drainBase + Math.min(4.2, altitude * 0.00045);
         pressure -= drainRate * dt;
 
         // Combo decay
@@ -434,8 +485,8 @@
         spawnHazardTimer -= dt;
         if (spawnHazardTimer <= 0) {
           const difficulty = Math.min(1, altitude / 6500);
-          spawnHazardTimer = randRange(1.25 - difficulty * 0.52, 2.0 - difficulty * 0.65);
-          const isSquall = Math.random() < 0.38;
+          spawnHazardTimer = randRange(1.25 - difficulty * 0.52, 2.0 - difficulty * 0.65) * cfg.spawnScale;
+          const isSquall = Math.random() < (level === 2 ? 0.48 : 0.36);
           entities.push({
             kind: isSquall ? 'squall' : 'hail',
             x: randRange(PLAY_LEFT + 36, PLAY_RIGHT - 36),
@@ -525,15 +576,27 @@
           if (f.life <= 0) floatTexts.splice(i, 1);
         }
 
-        // Game over when pressure runs out
+        // Level completion / win / lose checks
+        if (altitude >= cfg.targetAlt) {
+          altitude = cfg.targetAlt;
+          if (level === 1) {
+            score += 500;
+            saveHighScore();
+            state = 'levelcomplete';
+            playTone(523, 0.14, 'triangle', 0.09, 784);
+          } else {
+            score += 1200;
+            saveHighScore();
+            state = 'win';
+            playTone(523, 0.18, 'triangle', 0.1, 1046);
+          }
+          return;
+        }
+
         if (pressure <= 0) {
           pressure = 0;
-          state = 'gameover';
-          const finalScore = Math.floor(score);
-          if (finalScore > highScore) {
-            highScore = finalScore;
-            localStorage.setItem('kinectic_hypsometer_best', String(highScore));
-          }
+          saveHighScore();
+          state = 'lose';
           playTone(220, 0.45, 'sawtooth', 0.09, 55);
         }
       }
@@ -804,14 +867,15 @@
 
         // Top HUD readouts inside play column
         const layer = getCurrentLayer(altitude);
+        const cfg = LEVEL_CONFIG[level];
         ctx.textAlign = 'left';
         ctx.fillStyle = '#f4efe6';
         ctx.font = 'bold 20px "Segoe UI", sans-serif';
-        ctx.fillText(`${Math.floor(altitude)} m`, PLAY_LEFT + 18, 34);
+        ctx.fillText(`${Math.floor(altitude)} / ${cfg.targetAlt} m`, PLAY_LEFT + 18, 34);
 
         ctx.font = '12px "Segoe UI", sans-serif';
         ctx.fillStyle = '#e5c158';
-        ctx.fillText(`${layer.name}  •  ${Math.round(speed * 0.28)} m/s`, PLAY_LEFT + 18, 52);
+        ctx.fillText(`${cfg.name}  •  ${layer.name}  •  ${Math.round(speed * 0.28)} m/s`, PLAY_LEFT + 18, 52);
 
         ctx.textAlign = 'right';
         ctx.fillStyle = '#f4efe6';
@@ -866,16 +930,38 @@
         if (state === 'title') {
           drawOverlay(
             'KINECTIC HYPSOMETER',
-            'Press SPACE / ENTER / CLICK to launch',
-            'A-D / Arrows: Steer  •  Space / W / Click: Steam Pulse  •  P: Pause'
+            'Press SPACE / ENTER / CLICK to start Level 1',
+            'H: How to Play  •  M: Mute  •  2 Levels to Win'
+          );
+        } else if (state === 'howto') {
+          drawOverlay(
+            'HOW TO PLAY',
+            'Steer: A/D or Arrows  •  Boost: Space / W / Click  •  Pause: P',
+            'Catch Gold Rings & Cyan Crystals for PSI  •  Dodge Hail & Squalls  •  SPACE: Start  •  ESC: Back'
           );
         } else if (state === 'paused') {
-          drawOverlay('PAUSED', 'Press P to resume', null);
-        } else if (state === 'gameover') {
           drawOverlay(
-            'PRESSURE DEPLETED',
-            `Altitude: ${Math.floor(altitude)} m   •   Score: ${Math.floor(score)}   •   Best: ${highScore}`,
-            'Press R / SPACE / CLICK to launch again'
+            'PAUSED',
+            `Currently in ${LEVEL_CONFIG[level].name}  •  Press P to resume`,
+            'T: Return to Title'
+          );
+        } else if (state === 'levelcomplete') {
+          drawOverlay(
+            'LEVEL 1 COMPLETE!',
+            `Score: ${Math.floor(score)}  •  Bonus: +500`,
+            'Press SPACE / ENTER / CLICK for Level 2  •  T: Title'
+          );
+        } else if (state === 'win') {
+          drawOverlay(
+            'YOU WIN!',
+            `Reached ${Math.floor(altitude)} m  •  Score: ${Math.floor(score)}  •  Best: ${highScore}`,
+            'Press R / SPACE / CLICK to play again  •  T: Title'
+          );
+        } else if (state === 'lose') {
+          drawOverlay(
+            'YOU LOSE',
+            `${LEVEL_CONFIG[level].name}  •  Altitude: ${Math.floor(altitude)} m  •  Score: ${Math.floor(score)}`,
+            'Press R / SPACE / CLICK to retry  •  T: Title'
           );
         }
 
