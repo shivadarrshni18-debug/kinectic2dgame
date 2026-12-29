@@ -164,7 +164,9 @@
           startLevel(2);
         } else if ((code === 'Enter' || code === 'Space' || code === 'KeyR') && (state === 'win' || state === 'lose')) {
           startLevel(1);
-        } else if ((code === 'Space' || code === 'ArrowUp') && (state === 'level1' || state === 'level2')) {
+        } else if (code === 'Space' && (state === 'level1' || state === 'level2')) {
+          recordMeasurement();
+        } else if (code === 'ArrowUp' && (state === 'level1' || state === 'level2')) {
           triggerSteamPulse();
         }
       });
@@ -309,6 +311,7 @@
       let speed = 220;        // vertical climb speed (px/s equivalent)
       let pressure = 100;     // 0..100 (acts as boiler heat / energy / health)
       let score = 0;
+      let measurements = 0;
       let combo = 0;
       let comboTimer = 0;
       let shakeTime = 0;
@@ -355,6 +358,7 @@
         speed = 230;
         pressure = 100;
         score = 0;
+        measurements = 0;
         combo = 0;
         comboTimer = 0;
         shakeTime = 0;
@@ -399,6 +403,29 @@
         }
         state = level === 1 ? 'level1' : 'level2';
         playTone(320 + level * 80, 0.18, 'triangle', 0.09, 640 + level * 120);
+      }
+
+      function recordMeasurement() {
+        const shaftOffset = (selectedTube - 1) * 1.2;
+        const heatRatio = tubeHeat[selectedTube] / 100;
+        const boilingPoint = Math.max(40, 100 - altitude / 300);
+        const waterTemp = Math.min(115, boilingPoint - 12 + heatRatio * 34 + shaftOffset * 0.4);
+        const isBoiling = waterTemp >= boilingPoint;
+        const isAligned = Math.abs(align.temp - boilingPoint) <= 2.2;
+
+        if (isBoiling && isAligned) {
+          measurements += 1;
+          score += 300;
+          pressure = Math.min(100, pressure + 15);
+          addFloatText(player.x, player.y - 36, `✓ RECORDED #${measurements}  +300`, '#6ef0d2');
+          spawnBurst(player.x, player.y - 10, '#6ef0d2', 18);
+          playTone(523, 0.12, 'triangle', 0.09, 784);
+        } else {
+          const reason = !isBoiling ? 'REJECTED: NOT BOILING' : 'REJECTED: ALIGN SLIDER';
+          addFloatText(player.x, player.y - 36, reason, '#ff6b6b');
+          addShake(0.12, 3);
+          playTone(150, 0.16, 'sawtooth', 0.07, 110);
+        }
       }
 
       function triggerSteamPulse() {
