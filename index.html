@@ -633,6 +633,9 @@
           }
         }
 
+        // Wind-powered kinetic sculpture background
+        drawKineticSculpture();
+
         // Play column subtle frame lines
         ctx.strokeStyle = 'rgba(212, 175, 55, 0.22)';
         ctx.lineWidth = 2;
@@ -642,6 +645,159 @@
         ctx.moveTo(PLAY_RIGHT, 0);
         ctx.lineTo(PLAY_RIGHT, HEIGHT);
         ctx.stroke();
+      }
+
+      function drawGear(x, y, outerR, teeth, angle, color, innerR) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(angle);
+        ctx.fillStyle = color;
+        ctx.strokeStyle = 'rgba(229, 193, 88, 0.22)';
+        ctx.lineWidth = 1.5;
+
+        const baseR = outerR - 6;
+        const step = (Math.PI * 2) / teeth;
+        ctx.beginPath();
+        for (let i = 0; i < teeth; i++) {
+          const a0 = i * step;
+          const a1 = a0 + step * 0.22;
+          const a2 = a0 + step * 0.52;
+          const a3 = a0 + step * 0.74;
+          if (i === 0) ctx.moveTo(Math.cos(a0) * baseR, Math.sin(a0) * baseR);
+          else ctx.lineTo(Math.cos(a0) * baseR, Math.sin(a0) * baseR);
+          ctx.lineTo(Math.cos(a1) * outerR, Math.sin(a1) * outerR);
+          ctx.lineTo(Math.cos(a2) * outerR, Math.sin(a2) * outerR);
+          ctx.lineTo(Math.cos(a3) * baseR, Math.sin(a3) * baseR);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Inner cut-out ring
+        ctx.fillStyle = 'rgba(10, 18, 38, 0.45)';
+        ctx.beginPath();
+        ctx.arc(0, 0, innerR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Spokes
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 4;
+        for (let s = 0; s < 4; s++) {
+          const sa = (Math.PI * s) / 2;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(Math.cos(sa) * innerR, Math.sin(sa) * innerR);
+          ctx.stroke();
+        }
+
+        // Hub cap
+        ctx.fillStyle = 'rgba(229, 193, 88, 0.35)';
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.max(4, innerR * 0.28), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function drawTurbine(x, y, radius, blades, angle) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(angle);
+
+        for (let i = 0; i < blades; i++) {
+          ctx.save();
+          ctx.rotate((Math.PI * 2 * i) / blades);
+          ctx.fillStyle = 'rgba(212, 185, 118, 0.16)';
+          ctx.strokeStyle = 'rgba(235, 210, 145, 0.28)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(0, -4);
+          ctx.quadraticCurveTo(radius * 0.48, -18, radius, -5);
+          ctx.quadraticCurveTo(radius * 0.58, 9, 0, 5);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Center hub
+        ctx.fillStyle = 'rgba(229, 193, 88, 0.28)';
+        ctx.strokeStyle = 'rgba(255, 240, 195, 0.32)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawKineticSculpture() {
+        const playW = PLAY_RIGHT - PLAY_LEFT;
+        const shafts = [
+          PLAY_LEFT + playW * 0.2,
+          PLAY_LEFT + playW * 0.5,
+          PLAY_LEFT + playW * 0.8
+        ];
+        const spin = time * (0.45 + (state === 'paused' ? 0 : speed / 520));
+
+        ctx.save();
+
+        // Cross-beam struts linking the three vertical shafts
+        ctx.strokeStyle = 'rgba(212, 175, 55, 0.14)';
+        ctx.lineWidth = 4;
+        const beamSpacing = 170;
+        const beamOffset = (altitude * 0.65) % beamSpacing;
+        for (let y = beamOffset - beamSpacing; y < HEIGHT + beamSpacing; y += beamSpacing) {
+          ctx.beginPath();
+          ctx.moveTo(shafts[0], y);
+          ctx.lineTo(shafts[2], y);
+          ctx.stroke();
+        }
+
+        // Spinning gears mounted behind the shafts
+        drawGear(shafts[0] + 64, 150, 58, 12, spin * 0.85, 'rgba(200, 160, 72, 0.13)', 34);
+        drawGear(shafts[0] + 150, 206, 44, 10, -spin * 1.12, 'rgba(130, 180, 210, 0.12)', 24);
+        drawGear(shafts[2] - 68, 430, 62, 14, -spin * 0.72, 'rgba(200, 160, 72, 0.13)', 36);
+        drawGear(shafts[2] - 154, 488, 40, 9, spin * 1.18, 'rgba(110, 220, 200, 0.11)', 22);
+
+        // Three vertical shafts
+        for (let i = 0; i < shafts.length; i++) {
+          const sx = shafts[i];
+
+          // Shaft housing
+          ctx.fillStyle = 'rgba(20, 34, 58, 0.36)';
+          ctx.fillRect(sx - 12, 0, 24, HEIGHT);
+
+          // Left & right brass rails
+          ctx.strokeStyle = 'rgba(229, 193, 88, 0.24)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(sx - 12, 0);
+          ctx.lineTo(sx - 12, HEIGHT);
+          ctx.moveTo(sx + 12, 0);
+          ctx.lineTo(sx + 12, HEIGHT);
+          ctx.stroke();
+
+          // Moving upward wind streaks inside each shaft
+          ctx.strokeStyle = 'rgba(165, 235, 255, 0.16)';
+          ctx.lineWidth = 2;
+          const streakOffset = (time * (90 + speed * 0.35) + i * 73) % 140;
+          for (let y = HEIGHT + streakOffset; y > -60; y -= 140) {
+            ctx.beginPath();
+            ctx.moveTo(sx, y);
+            ctx.lineTo(sx, y - 36);
+            ctx.stroke();
+          }
+        }
+
+        // Spinning wind turbines attached to the three vertical shafts
+        drawTurbine(shafts[0], 190, 68, 5, spin * 1.1);
+        drawTurbine(shafts[1], 330, 82, 6, -spin * 0.92);
+        drawTurbine(shafts[2], 140, 62, 5, spin * 1.25);
+        drawTurbine(shafts[0], 470, 56, 4, -spin * 1.3);
+        drawTurbine(shafts[2], 455, 72, 6, spin * 0.85);
+
+        ctx.restore();
       }
 
       function drawEntities() {
