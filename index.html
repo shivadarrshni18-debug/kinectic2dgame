@@ -112,6 +112,26 @@
         osc.stop(now + duration);
       }
 
+      const muteBtn = { x: (PLAY_RIGHT + WIDTH) / 2, y: HEIGHT - 18, w: 84, h: 20 };
+
+      function sfxCrank() {
+        playTone(220 + crank.momentum * 3, 0.045, 'triangle', 0.045, 310 + crank.momentum * 3);
+      }
+      function sfxBoil() {
+        playTone(540, 0.08, 'sine', 0.03, 760);
+      }
+      function sfxWarn() {
+        playTone(360, 0.1, 'triangle', 0.06, 260);
+        setTimeout(() => playTone(320, 0.1, 'triangle', 0.06, 220), 110);
+      }
+      function sfxSuccess() {
+        playTone(523, 0.12, 'triangle', 0.08, 659);
+        setTimeout(() => playTone(784, 0.18, 'triangle', 0.08, 1046), 90);
+      }
+      function sfxFail() {
+        playTone(170, 0.18, 'sawtooth', 0.08, 90);
+      }
+
       const LEVEL_CONFIG = {
         1: { name: 'LEVEL 1 • TUTORIAL', targetAlt: 600,  baseSpeed: 155, spawnScale: 1.6,  drainBase: 0.7, shaftCount: 1, stepCount: 3, calm: true },
         2: { name: 'LEVEL 2',            targetAlt: 2500, baseSpeed: 290, spawnScale: 0.78, drainBase: 3.1, shaftCount: 3, stepCount: 5, calm: false }
@@ -232,6 +252,12 @@
         const pt = pointerToCanvas(e.clientX, e.clientY);
         pointerActive = true;
         pointerX = pt.x;
+
+        // Clickable MUTE button in bottom-right panel
+        if (Math.abs(pt.x - muteBtn.x) <= muteBtn.w / 2 && Math.abs(pt.y - muteBtn.y) <= muteBtn.h / 2) {
+          muted = !muted;
+          return;
+        }
 
         // Upper backup lever & water pump button clicks
         if (state === 'level1' || state === 'level2') {
@@ -525,12 +551,12 @@
           pressure = Math.min(100, pressure + 15);
           addFloatText(player.x, player.y - 36, `✓ RECORDED #${measurements}  +300`, '#6ef0d2');
           spawnBurst(player.x, player.y - 10, '#6ef0d2', 18);
-          playTone(523, 0.12, 'triangle', 0.09, 784);
+          sfxSuccess();
         } else {
           const reason = !isBoiling ? 'REJECTED: NOT BOILING' : 'REJECTED: ALIGN SLIDER';
           addFloatText(player.x, player.y - 36, reason, '#ff6b6b');
           addShake(0.12, 3);
-          playTone(150, 0.16, 'sawtooth', 0.07, 110);
+          sfxFail();
         }
       }
 
@@ -1691,12 +1717,21 @@
         ctx.fillStyle = combo > 1 ? '#ffd86b' : '#b8c4d8';
         ctx.fillText(combo > 1 ? `COMBO x${combo}` : `BEST ${highScore}`, PLAY_RIGHT - 18, 52);
 
-        // Controls hint at bottom right of panel
+        // Controls hint & clickable MUTE button at bottom right of panel
         drawAlignmentSlider();
+        ctx.save();
+        ctx.fillStyle = muted ? 'rgba(255, 107, 107, 0.2)' : 'rgba(110, 240, 210, 0.15)';
+        ctx.strokeStyle = muted ? '#ff6b6b' : 'rgba(229, 193, 88, 0.5)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.roundRect(muteBtn.x - muteBtn.w / 2, muteBtn.y - muteBtn.h / 2, muteBtn.w, muteBtn.h, 5);
+        ctx.fill();
+        ctx.stroke();
         ctx.textAlign = 'center';
-        ctx.fillStyle = 'rgba(244, 239, 230, 0.55)';
-        ctx.font = '10px "Segoe UI", sans-serif';
-        ctx.fillText(muted ? 'M: MUTE ON' : 'M: SOUND', (PLAY_RIGHT + WIDTH) / 2, HEIGHT - 16);
+        ctx.fillStyle = muted ? '#ff8b8b' : '#f4efe6';
+        ctx.font = 'bold 9px monospace';
+        ctx.fillText(muted ? '🔇 MUTED [M]' : '🔊 SOUND [M]', muteBtn.x, muteBtn.y + 3);
+        ctx.restore();
 
         // Upper backup lever & water drain pump
         drawUpperControls();
