@@ -242,17 +242,20 @@
           return;
         }
 
-        // Allow clicking directly on any barometric tube to select it
+        // Allow clicking directly on any vertical shaft or its barometric tube to select it
         if (state === 'level1' || state === 'level2') {
           const playW = PLAY_RIGHT - PLAY_LEFT;
-          const tubeXs = [
-            PLAY_LEFT + playW * 0.2 - 42,
-            PLAY_LEFT + playW * 0.5 - 42,
-            PLAY_LEFT + playW * 0.8 - 42
+          const shaftXs = [
+            PLAY_LEFT + playW * 0.2,
+            PLAY_LEFT + playW * 0.5,
+            PLAY_LEFT + playW * 0.8
           ];
           for (let i = 0; i < 3; i++) {
-            if (Math.abs(pt.x - tubeXs[i]) <= 22 && pt.y >= 90 && pt.y <= HEIGHT - 60) {
+            const nearTube = Math.abs(pt.x - (shaftXs[i] - 42)) <= 24;
+            const nearShaft = Math.abs(pt.x - shaftXs[i]) <= 24;
+            if ((nearTube || nearShaft) && pt.y >= 60 && pt.y <= HEIGHT - 50) {
               selectedTube = i;
+              addFloatText(shaftXs[i], 96, `SHAFT ${i + 1}`, '#ffd86b');
               playTone(360 + i * 60, 0.06, 'sine', 0.05, 420 + i * 60);
               return;
             }
@@ -1091,19 +1094,26 @@
         for (let i = 0; i < shafts.length; i++) {
           const sx = shafts[i];
 
-          // Shaft housing
-          ctx.fillStyle = 'rgba(20, 34, 58, 0.36)';
+          // Shaft housing (highlighted when selected)
+          const isShaftSelected = i === selectedTube;
+          ctx.fillStyle = isShaftSelected ? 'rgba(42, 62, 92, 0.52)' : 'rgba(20, 34, 58, 0.36)';
           ctx.fillRect(sx - 12, 0, 24, HEIGHT);
 
           // Left & right brass rails
-          ctx.strokeStyle = 'rgba(229, 193, 88, 0.24)';
-          ctx.lineWidth = 2;
+          ctx.strokeStyle = isShaftSelected ? 'rgba(255, 216, 107, 0.72)' : 'rgba(229, 193, 88, 0.24)';
+          ctx.lineWidth = isShaftSelected ? 2.8 : 2;
           ctx.beginPath();
           ctx.moveTo(sx - 12, 0);
           ctx.lineTo(sx - 12, HEIGHT);
           ctx.moveTo(sx + 12, 0);
           ctx.lineTo(sx + 12, HEIGHT);
           ctx.stroke();
+
+          // Shaft key label badge [1], [2], [3]
+          ctx.textAlign = 'center';
+          ctx.font = 'bold 10px monospace';
+          ctx.fillStyle = isShaftSelected ? '#ffd86b' : 'rgba(244, 239, 230, 0.45)';
+          ctx.fillText(`[${i + 1}]`, sx, 72);
 
           // Moving upward wind streaks inside each shaft
           ctx.strokeStyle = 'rgba(165, 235, 255, 0.16)';
