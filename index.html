@@ -313,6 +313,7 @@
       let altitude = 0;
       let speed = 220;        // vertical climb speed (px/s equivalent)
       let pressure = 100;     // 0..100 (acts as boiler heat / energy / health)
+      let stall = 0;          // 0..100 (fills when momentum hits 0 during a lull)
       let score = 0;
       let measurements = 0;
       let combo = 0;
@@ -368,6 +369,7 @@
         altitude = 0;
         speed = 230;
         pressure = 100;
+        stall = 0;
         score = 0;
         measurements = 0;
         combo = 0;
@@ -625,6 +627,13 @@
         }
         const crankBoost = (crank.momentum / 100) * 145;
 
+        // Stall meter: fills when momentum hits zero during a lull; full meter = lose
+        if (wind.state === 'lull' && crank.momentum <= 0.5) {
+          stall = Math.min(100, stall + 32 * dt);
+        } else {
+          stall = Math.max(0, stall - 22 * dt);
+        }
+
         // Hypsometer alignment slider control (W/S keys)
         if (keys['KeyW']) align.temp = Math.min(100, align.temp + 28 * dt);
         if (keys['KeyS']) align.temp = Math.max(40, align.temp - 28 * dt);
@@ -810,8 +819,8 @@
           return;
         }
 
-        if (pressure <= 0) {
-          pressure = 0;
+        if (pressure <= 0 || stall >= 100) {
+          if (pressure < 0) pressure = 0;
           saveHighScore();
           state = 'lose';
           playTone(220, 0.45, 'sawtooth', 0.09, 55);
@@ -1555,6 +1564,30 @@
         ctx.beginPath();
         ctx.roundRect(x + 2, y + 2, fillW, h - 4, 3);
         ctx.fill();
+
+        // Stall meter directly beneath the wind meter
+        if (stall > 0.5 || isLull) {
+          const sy = y + 34;
+          const sr = Math.max(0, Math.min(1, stall / 100));
+          ctx.fillStyle = 'rgba(10, 16, 32, 0.78)';
+          ctx.strokeStyle = sr > 0.6 ? '#ff4757' : 'rgba(255, 107, 107, 0.55)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.roundRect(x, sy, w, 8, 4);
+          ctx.fill();
+          ctx.stroke();
+
+          if (sr > 0.01) {
+            ctx.fillStyle = sr > 0.6 ? '#ff4757' : '#ff9f43';
+            ctx.beginPath();
+            ctx.roundRect(x + 2, sy + 2, Math.max(3, (w - 4) * sr), 4, 2);
+            ctx.fill();
+          }
+
+          ctx.fillStyle = sr > 0.6 ? '#ff6b6b' : '#ffd86b';
+          ctx.font = 'bold 9px monospace';
+          ctx.fillText(`STALL  ${Math.round(stall)}%`, x + w / 2, sy + 20);
+        }
         ctx.restore();
       }
 
