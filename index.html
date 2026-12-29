@@ -333,6 +333,7 @@
       let stall = 0;          // 0..100 (fills when momentum hits 0 during a lull)
       let score = 0;
       let measurements = 0;
+      let elapsedTime = 0;
       let combo = 0;
       let comboTimer = 0;
       let shakeTime = 0;
@@ -431,6 +432,7 @@
         stall = 0;
         score = 0;
         measurements = 0;
+        elapsedTime = 0;
         combo = 0;
         comboTimer = 0;
         shakeTime = 0;
@@ -736,6 +738,7 @@
         }
 
         // Speed & altitude progression
+        elapsedTime += dt;
         const baseTarget = cfg.baseSpeed + crankBoost + Math.min(200, altitude * 0.018);
         speed += (baseTarget - speed) * Math.min(1, dt * 1.4);
         altitude += speed * 0.28 * dt;
@@ -1647,10 +1650,66 @@
         // Wind meter & stalling gust lull warning
         drawWindMeter();
 
+        // Compact unified HUD bar: level, target step, temp, momentum, wind, water countdown, score, timer
+        drawUnifiedHUDStrip();
+
         // Level 1 calm tutorial on-screen hints panel
         if (level === 1 && state === 'level1') {
           drawTutorialHints();
         }
+      }
+
+      function drawUnifiedHUDStrip() {
+        const cfg = LEVEL_CONFIG[level];
+        const stepAlt = cfg.targetAlt / cfg.stepCount;
+        const curStep = Math.min(cfg.stepCount, Math.floor(altitude / stepAlt) + 1);
+        const bp = Math.max(40, 100 - altitude / 300);
+        const shaftOffset = (selectedTube - 1) * 1.2;
+        const curTemp = Math.min(115, bp - 12 + (tubeHeat[selectedTube] / 100) * 34 + shaftOffset * 0.4);
+        const mins = Math.floor(elapsedTime / 60);
+        const secs = Math.floor(elapsedTime % 60);
+        const timeStr = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+
+        const x = PLAY_LEFT + 10;
+        const y = HEIGHT - 34;
+        const w = PLAY_RIGHT - PLAY_LEFT - 20;
+        const h = 24;
+
+        ctx.save();
+        ctx.fillStyle = 'rgba(8, 12, 24, 0.86)';
+        ctx.strokeStyle = 'rgba(229, 193, 88, 0.45)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.roundRect(x, y, w, h, 5);
+        ctx.fill();
+        ctx.stroke();
+
+        const items = [
+          { label: `LVL ${level}`, color: '#e5c158' },
+          { label: `STEP ${curStep}/${cfg.stepCount}`, color: '#ffd86b' },
+          { label: `TEMP ${Math.round(curTemp)}°C`, color: curTemp >= bp ? '#6ef0d2' : '#ff9b8f' },
+          { label: `MOM ${Math.round(crank.momentum)}%`, color: '#9ee7ff' },
+          { label: `WIND ${Math.round(wind.strength * 100)}%`, color: wind.state === 'lull' ? '#ff6b6b' : '#6ef0d2' },
+          { label: `H2O ${flood.timer.toFixed(0)}s`, color: flood.timer <= 3 ? '#ff9f43' : '#6ec6ff' },
+          { label: `SCORE ${Math.floor(score)}`, color: '#f4efe6' },
+          { label: `TIME ${timeStr}`, color: '#d7d2c8' }
+        ];
+
+        const cellW = w / items.length;
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 10px monospace';
+        for (let i = 0; i < items.length; i++) {
+          ctx.fillStyle = items[i].color;
+          ctx.fillText(items[i].label, x + cellW * (i + 0.5), y + 15.5);
+          if (i > 0) {
+            ctx.strokeStyle = 'rgba(229, 193, 88, 0.18)';
+            ctx.beginPath();
+            ctx.moveTo(x + cellW * i, y + 5);
+            ctx.lineTo(x + cellW * i, y + h - 5);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
       }
 
       function drawWindMeter() {
