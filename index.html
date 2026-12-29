@@ -324,6 +324,13 @@
       let spawnCrystalTimer = 0;
       let spawnHazardTimer = 0;
 
+      // Wind / stalling gust lull state (active in Level 2)
+      const wind = {
+        strength: 1.0,     // 0.18..1.0
+        state: 'steady',   // 'steady' | 'warning' | 'lull'
+        timer: 8.0
+      };
+
       const clouds = [];
       const stars = [];
       const entities = []; // rings, crystals, hazards
@@ -374,6 +381,10 @@
         spawnRingTimer = 0.6;
         spawnCrystalTimer = 1.2;
         spawnHazardTimer = 1.6;
+
+        wind.strength = 1.0;
+        wind.state = 'steady';
+        wind.timer = 8.0;
       }
 
       function saveHighScore() {
@@ -559,8 +570,33 @@
         if (player.invuln > 0) player.invuln = Math.max(0, player.invuln - dt);
         if (player.pulseTimer > 0) player.pulseTimer = Math.max(0, player.pulseTimer - dt);
 
-        // Momentum crank: slowly decays, spins visually, boosts climb speed & eases pressure drain
-        crank.momentum = Math.max(0, crank.momentum - (crank.dragging ? 4 : 11) * dt);
+        // Wind / stalling gust lull cycle (keeps Level 1 tutorial calm)
+        if (!cfg.calm) {
+          wind.timer -= dt;
+          if (wind.state === 'steady' && wind.timer <= 0) {
+            wind.state = 'warning';
+            wind.timer = 2.2;
+            playTone(300, 0.16, 'triangle', 0.06, 220);
+          } else if (wind.state === 'warning' && wind.timer <= 0) {
+            wind.state = 'lull';
+            wind.timer = 4.2;
+            addFloatText(WIDTH / 2, 128, '⚠ STALLING GUST LULL!', '#ff6b6b');
+            playTone(180, 0.35, 'sawtooth', 0.06, 95);
+          } else if (wind.state === 'lull' && wind.timer <= 0) {
+            wind.state = 'steady';
+            wind.timer = randRange(7.5, 11.5);
+            addFloatText(WIDTH / 2, 128, 'WIND RESTORED', '#6ef0d2');
+          }
+          const targetWind = wind.state === 'lull' ? 0.18 : (wind.state === 'warning' ? 0.55 : 1.0);
+          wind.strength += (targetWind - wind.strength) * Math.min(1, dt * 2.8);
+        } else {
+          wind.state = 'steady';
+          wind.strength = 1.0;
+        }
+
+        // Momentum crank: slowly decays (drains quickly during a stalling lull)
+        const lullDrain = wind.state === 'lull' ? 28 : 11;
+        crank.momentum = Math.max(0, crank.momentum - (crank.dragging ? 4 : lullDrain) * dt);
         if (!crank.dragging) {
           crank.angle += (crank.momentum * 0.085) * dt;
         }
@@ -1060,7 +1096,7 @@
           PLAY_LEFT + playW * 0.5,
           PLAY_LEFT + playW * 0.8
         ];
-        const spin = time * (0.45 + (state === 'paused' ? 0 : speed / 520));
+        const spin = time * (0.45 + (state === 'paused' ? 0 : speed / 520)) * wind.strength;
 
         ctx.save();
 
@@ -1122,9 +1158,9 @@
           ctx.fillText(cfg.shaftCount === 1 ? 'TUTORIAL' : `[${i + 1}]`, sx, 72);
 
           // Moving upward wind streaks inside each shaft
-          ctx.strokeStyle = 'rgba(165, 235, 255, 0.16)';
+          ctx.strokeStyle = `rgba(165, 235, 255, ${0.06 + 0.14 * wind.strength})`;
           ctx.lineWidth = 2;
-          const streakOffset = (time * (90 + speed * 0.35) + i * 73) % 140;
+          const streakOffset = (time * (90 + speed * 0.35) * wind.strength + i * 73) % 140;
           for (let y = HEIGHT + streakOffset; y > -60; y -= 140) {
             ctx.beginPath();
             ctx.moveTo(sx, y);
@@ -1448,10 +1484,55 @@
         // Moment crank dial (bottom-center of play column)
         drawMomentCrank();
 
+        // Wind meter & stalling gust lull warning
+        drawWindMeter();
+
         // Level 1 calm tutorial on-screen hints panel
         if (level === 1 && state === 'level1') {
           drawTutorialHints();
         }
+      }
+
+      function drawWindMeter() {
+        const w = 180;
+        const h = 10;
+        const x = (PLAY_LEFT + PLAY_RIGHT) / 2 - w / 2;
+        const y = 18;
+        const pct = Math.round(wind.strength * 100);
+        const isWarn = wind.state === 'warning';
+        const isLull = wind.state === 'lull';
+        const pulse = 0.6 + 0.4 * Math.sin(time * 9);
+
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 10px monospace';
+        if (isLull) {
+          ctx.fillStyle = `rgba(255, 107, 107, ${0.7 + 0.3 * pulse})`;
+          ctx.fillText(`⚠ STALLING LULL  ${pct}%`, x + w / 2, y + 26);
+        } else if (isWarn) {
+          ctx.fillStyle = `rgba(255, 216, 107, ${0.7 + 0.3 * pulse})`;
+          ctx.fillText(`⚠ LULL INCOMING  ${pct}%`, x + w / 2, y + 26);
+        } else {
+          ctx.fillStyle = '#9ee7ff';
+          ctx.fillText(`WIND  ${pct}%`, x + w / 2, y + 26);
+        }
+
+        // Meter frame
+        ctx.fillStyle = 'rgba(10, 16, 32, 0.72)';
+        ctx.strokeStyle = isLull ? '#ff6b6b' : (isWarn ? '#ffd86b' : 'rgba(229, 193, 88, 0.5)');
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(x, y, w, h, 5);
+        ctx.fill();
+        ctx.stroke();
+
+        // Fill bar
+        const fillW = Math.max(4, (w - 4) * wind.strength);
+        ctx.fillStyle = isLull ? '#ff6b6b' : (isWarn ? '#ffd86b' : '#6ef0d2');
+        ctx.beginPath();
+        ctx.roundRect(x + 2, y + 2, fillW, h - 4, 3);
+        ctx.fill();
+        ctx.restore();
       }
 
       function drawTutorialHints() {
