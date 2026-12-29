@@ -134,7 +134,7 @@
 
       const LEVEL_CONFIG = {
         1: { name: 'LEVEL 1 • TUTORIAL', targetAlt: 600,  baseSpeed: 155, spawnScale: 1.6,  drainBase: 0.7, shaftCount: 1, stepCount: 3, calm: true },
-        2: { name: 'LEVEL 2',            targetAlt: 2500, baseSpeed: 290, spawnScale: 0.78, drainBase: 3.1, shaftCount: 3, stepCount: 5, calm: false }
+        2: { name: 'LEVEL 2',            targetAlt: 2200, baseSpeed: 265, spawnScale: 0.85, drainBase: 2.6, shaftCount: 3, stepCount: 5, calm: false }
       };
 
       // --- Input State ---
@@ -186,7 +186,9 @@
           startLevel(1);
         } else if ((code === 'Enter' || code === 'Space') && state === 'levelcomplete') {
           startLevel(2);
-        } else if ((code === 'Enter' || code === 'Space' || code === 'KeyR') && (state === 'win' || state === 'lose')) {
+        } else if (code === 'KeyR' && (state === 'level1' || state === 'level2' || state === 'paused' || state === 'levelcomplete' || state === 'win' || state === 'lose')) {
+          startLevel(1);
+        } else if ((code === 'Enter' || code === 'Space') && (state === 'win' || state === 'lose')) {
           startLevel(1);
         } else if (code === 'Space' && (state === 'level1' || state === 'level2')) {
           recordMeasurement();
@@ -498,10 +500,27 @@
         wind.state = 'steady';
         wind.timer = 8.0;
         wind.l1Triggered = false;
+        wind.zoneX = WIDTH / 2;
+        wind.zoneDir = 1;
 
         flood.level = 0;
         flood.timer = 10.0;
         flood.pumpCooldown = 0;
+
+        crank.angle = 0;
+        crank.momentum = 0;
+        crank.dragging = false;
+        crank.lastAngle = 0;
+        crank.lastKey = null;
+
+        selectedTube = 0;
+        tubeHeat[0] = 0;
+        tubeHeat[1] = 0;
+        tubeHeat[2] = 0;
+
+        align.temp = 95;
+        align.dragging = false;
+        feedbackMsg = '';
       }
 
       function saveHighScore() {
