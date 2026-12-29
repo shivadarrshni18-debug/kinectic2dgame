@@ -760,7 +760,16 @@
         drawGear(shafts[2] - 68, 430, 62, 14, -spin * 0.72, 'rgba(200, 160, 72, 0.13)', 36);
         drawGear(shafts[2] - 154, 488, 40, 9, spin * 1.18, 'rgba(110, 220, 200, 0.11)', 22);
 
-        // Three vertical shafts
+        // Three vertical shafts with elevation steps & highlighted current target
+        const targetAlt = LEVEL_CONFIG[level].targetAlt;
+        const stepCount = 5;
+        const stepAlt = targetAlt / stepCount;
+        const currentStepIdx = Math.min(stepCount, Math.floor(altitude / stepAlt) + 1);
+        const topY = 78;
+        const botY = HEIGHT - 54;
+        const usableH = botY - topY;
+        const pulse = 0.65 + 0.35 * Math.sin(time * 5.2);
+
         for (let i = 0; i < shafts.length; i++) {
           const sx = shafts[i];
 
@@ -787,6 +796,56 @@
             ctx.moveTo(sx, y);
             ctx.lineTo(sx, y - 36);
             ctx.stroke();
+          }
+
+          // Elevation step markers on this shaft
+          for (let s = 1; s <= stepCount; s++) {
+            const stepVal = Math.round(s * stepAlt);
+            const ratio = s / stepCount;
+            const sy = botY - ratio * usableH;
+            const isTarget = s === currentStepIdx;
+            const isDone = altitude >= stepVal;
+
+            if (isTarget) {
+              // Pulsing glow highlight for the current target step
+              ctx.save();
+              ctx.fillStyle = `rgba(255, 216, 107, ${0.18 + 0.16 * pulse})`;
+              ctx.fillRect(sx - 20, sy - 7, 40, 14);
+              ctx.strokeStyle = `rgba(255, 216, 107, ${0.75 + 0.25 * pulse})`;
+              ctx.lineWidth = 3;
+              ctx.beginPath();
+              ctx.moveTo(sx - 22, sy);
+              ctx.lineTo(sx + 22, sy);
+              ctx.stroke();
+
+              // Small side diamond indicator
+              ctx.fillStyle = '#ffd86b';
+              ctx.beginPath();
+              ctx.moveTo(sx - 28, sy);
+              ctx.lineTo(sx - 22, sy - 5);
+              ctx.lineTo(sx - 16, sy);
+              ctx.lineTo(sx - 22, sy + 5);
+              ctx.closePath();
+              ctx.fill();
+
+              ctx.font = 'bold 10px monospace';
+              ctx.textAlign = 'left';
+              ctx.fillStyle = '#ffd86b';
+              ctx.fillText(`${stepVal}m`, sx + 26, sy + 3.5);
+              ctx.restore();
+            } else {
+              ctx.strokeStyle = isDone ? 'rgba(110, 240, 210, 0.72)' : 'rgba(229, 193, 88, 0.34)';
+              ctx.lineWidth = isDone ? 2.5 : 1.5;
+              ctx.beginPath();
+              ctx.moveTo(sx - 15, sy);
+              ctx.lineTo(sx + 15, sy);
+              ctx.stroke();
+
+              ctx.font = '9px monospace';
+              ctx.textAlign = 'left';
+              ctx.fillStyle = isDone ? 'rgba(110, 240, 210, 0.72)' : 'rgba(244, 239, 230, 0.38)';
+              ctx.fillText(`${stepVal}m`, sx + 20, sy + 3);
+            }
           }
         }
 
