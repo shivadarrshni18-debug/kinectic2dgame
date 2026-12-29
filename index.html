@@ -132,6 +132,10 @@
 
         if (code === 'KeyM') {
           muted = !muted;
+        } else if (code === 'KeyA' && (state === 'level1' || state === 'level2')) {
+          crankWithKey('A');
+        } else if (code === 'KeyD' && (state === 'level1' || state === 'level2')) {
+          crankWithKey('D');
         } else if (code === 'KeyP' && (state === 'level1' || state === 'level2' || state === 'paused')) {
           if (state === 'paused') {
             state = level === 1 ? 'level1' : 'level2';
@@ -160,15 +164,48 @@
         keys[e.code] = false;
       });
 
-      function clientToCanvasX(clientX) {
+      const crank = {
+        x: (PLAY_LEFT + PLAY_RIGHT) / 2,
+        y: 536,
+        radius: 34,
+        angle: 0,
+        momentum: 0,       // 0..100
+        dragging: false,
+        lastAngle: 0,
+        lastKey: null      // 'A' | 'D'
+      };
+
+      function pointerToCanvas(clientX, clientY) {
         const rect = canvas.getBoundingClientRect();
-        return ((clientX - rect.left) / rect.width) * WIDTH;
+        return {
+          x: ((clientX - rect.left) / rect.width) * WIDTH,
+          y: ((clientY - rect.top) / rect.height) * HEIGHT
+        };
+      }
+
+      function crankWithKey(dir) {
+        if (state !== 'level1' && state !== 'level2') return;
+        if (crank.lastKey !== dir) {
+          crank.lastKey = dir;
+          crank.momentum = Math.min(100, crank.momentum + 14);
+          crank.angle += dir === 'D' ? 0.65 : -0.65;
+          playTone(260 + crank.momentum * 3, 0.05, 'triangle', 0.04, 340 + crank.momentum * 3);
+        }
       }
 
       canvas.addEventListener('pointerdown', (e) => {
         ensureAudio();
+        const pt = pointerToCanvas(e.clientX, e.clientY);
         pointerActive = true;
-        pointerX = clientToCanvasX(e.clientX);
+        pointerX = pt.x;
+
+        const distToCrank = Math.hypot(pt.x - crank.x, pt.y - crank.y);
+        if ((state === 'level1' || state === 'level2') && distToCrank <= crank.radius + 26) {
+          crank.dragging = true;
+          crank.lastAngle = Math.atan2(pt.y - crank.y, pt.x - crank.x);
+          return;
+        }
+
         if (state === 'title' || state === 'howto' || state === 'win' || state === 'lose') {
           startLevel(1);
         } else if (state === 'levelcomplete') {
@@ -178,12 +215,23 @@
         }
       });
       canvas.addEventListener('pointermove', (e) => {
-        if (pointerActive) {
-          pointerX = clientToCanvasX(e.clientX);
+        if (!pointerActive) return;
+        const pt = pointerToCanvas(e.clientX, e.clientY);
+        pointerX = pt.x;
+
+        if (crank.dragging) {
+          const curAngle = Math.atan2(pt.y - crank.y, pt.x - crank.x);
+          let delta = curAngle - crank.lastAngle;
+          if (delta > Math.PI) delta -= Math.PI * 2;
+          if (delta < -Math.PI) delta += Math.PI * 2;
+          crank.lastAngle = curAngle;
+          crank.angle += delta;
+          crank.momentum = Math.min(100, crank.momentum + Math.abs(delta) * 18);
         }
       });
       window.addEventListener('pointerup', () => {
         pointerActive = false;
+        crank.dragging = false;
       });
 
       // --- Game State ---
@@ -426,14 +474,21 @@
         if (player.invuln > 0) player.invuln = Math.max(0, player.invuln - dt);
         if (player.pulseTimer > 0) player.pulseTimer = Math.max(0, player.pulseTimer - dt);
 
+        // Momentum crank: slowly decays, spins visually, boosts climb speed & eases pressure drain
+        crank.momentum = Math.max(0, crank.momentum - (crank.dragging ? 4 : 11) * dt);
+        if (!crank.dragging) {
+          crank.angle += (crank.momentum * 0.085) * dt;
+        }
+        const crankBoost = (crank.momentum / 100) * 145;
+
         // Speed & altitude progression
-        const baseTarget = cfg.baseSpeed + Math.min(200, altitude * 0.018);
+        const baseTarget = cfg.baseSpeed + crankBoost + Math.min(200, altitude * 0.018);
         speed += (baseTarget - speed) * Math.min(1, dt * 1.4);
         altitude += speed * 0.28 * dt;
         score += speed * 0.05 * dt;
 
         // Natural pressure consumption (hypsometer boiling drop with altitude)
-        const drainRate = cfg.drainBase + Math.min(4.2, altitude * 0.00045);
+        const drainRate = Math.max(0.8, cfg.drainBase + Math.min(4.2, altitude * 0.00045) - (crank.momentum / 100) * 1.2);
         pressure -= drainRate * dt;
 
         // Combo decay
@@ -1233,6 +1288,73 @@
         ctx.fillStyle = 'rgba(244, 239, 230, 0.55)';
         ctx.font = '10px "Segoe UI", sans-serif';
         ctx.fillText(muted ? 'M: MUTE ON' : 'M: SOUND', (PLAY_RIGHT + WIDTH) / 2, HEIGHT - 16);
+
+        // Moment crank dial (bottom-center of play column)
+        drawMomentCrank();
+      }
+
+      function drawMomentCrank() {
+        const cx = crank.x;
+        const cy = crank.y;
+        const r = crank.radius;
+        const ratio = crank.momentum / 100;
+
+        ctx.save();
+        ctx.translate(cx, cy);
+
+        // Housing disk
+        ctx.fillStyle = 'rgba(10, 16, 32, 0.78)';
+        ctx.strokeStyle = 'rgba(229, 193, 88, 0.55)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Momentum arc gauge
+        if (ratio > 0.01) {
+          ctx.strokeStyle = ratio > 0.65 ? '#6ef0d2' : '#ffd86b';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(0, 0, r + 5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ratio);
+          ctx.stroke();
+        }
+
+        // Crank arm
+        const hx = Math.cos(crank.angle) * (r - 6);
+        const hy = Math.sin(crank.angle) * (r - 6);
+        ctx.strokeStyle = '#e5c158';
+        ctx.lineWidth = 6;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(hx, hy);
+        ctx.stroke();
+
+        // Center pivot
+        ctx.fillStyle = '#c89b3c';
+        ctx.beginPath();
+        ctx.arc(0, 0, 7, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Draggable handle knob
+        ctx.fillStyle = crank.dragging ? '#6ef0d2' : '#ffd86b';
+        ctx.strokeStyle = '#1b2842';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(hx, hy, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Labels
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 9px monospace';
+        ctx.fillStyle = '#e5c158';
+        ctx.fillText('MOMENT CRANK', 0, -r - 16);
+        ctx.fillStyle = ratio > 0.65 ? '#6ef0d2' : '#f4efe6';
+        ctx.fillText(`${Math.round(crank.momentum)}%  [A/D or Drag]`, 0, r + 22);
+
+        ctx.restore();
       }
 
       function drawOverlay(title, subtitle, line2) {
