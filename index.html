@@ -324,11 +324,12 @@
       let spawnCrystalTimer = 0;
       let spawnHazardTimer = 0;
 
-      // Wind / stalling gust lull state (active in Level 2)
+      // Wind / stalling gust lull state
       const wind = {
         strength: 1.0,     // 0.18..1.0
         state: 'steady',   // 'steady' | 'warning' | 'lull'
-        timer: 8.0
+        timer: 8.0,
+        l1Triggered: false
       };
 
       const clouds = [];
@@ -385,6 +386,7 @@
         wind.strength = 1.0;
         wind.state = 'steady';
         wind.timer = 8.0;
+        wind.l1Triggered = false;
       }
 
       function saveHighScore() {
@@ -570,8 +572,32 @@
         if (player.invuln > 0) player.invuln = Math.max(0, player.invuln - dt);
         if (player.pulseTimer > 0) player.pulseTimer = Math.max(0, player.pulseTimer - dt);
 
-        // Wind / stalling gust lull cycle (keeps Level 1 tutorial calm)
-        if (!cfg.calm) {
+        // Wind / stalling gust lull cycle
+        // Level 1: off until first measurement, then introduces ONE gentle lull
+        if (cfg.calm) {
+          if (measurements >= 1 && !wind.l1Triggered) {
+            wind.l1Triggered = true;
+            wind.state = 'warning';
+            wind.timer = 2.0;
+            playTone(300, 0.14, 'triangle', 0.05, 240);
+          }
+          if (wind.state === 'warning') {
+            wind.timer -= dt;
+            if (wind.timer <= 0) {
+              wind.state = 'lull';
+              wind.timer = 3.2;
+              addFloatText(WIDTH / 2, 128, '⚠ GENTLE LULL', '#ffd86b');
+            }
+          } else if (wind.state === 'lull') {
+            wind.timer -= dt;
+            if (wind.timer <= 0) {
+              wind.state = 'steady';
+              addFloatText(WIDTH / 2, 128, 'WIND RESTORED', '#6ef0d2');
+            }
+          }
+          const targetWind = wind.state === 'lull' ? 0.45 : (wind.state === 'warning' ? 0.72 : 1.0);
+          wind.strength += (targetWind - wind.strength) * Math.min(1, dt * 2.4);
+        } else {
           wind.timer -= dt;
           if (wind.state === 'steady' && wind.timer <= 0) {
             wind.state = 'warning';
@@ -589,13 +615,10 @@
           }
           const targetWind = wind.state === 'lull' ? 0.18 : (wind.state === 'warning' ? 0.55 : 1.0);
           wind.strength += (targetWind - wind.strength) * Math.min(1, dt * 2.8);
-        } else {
-          wind.state = 'steady';
-          wind.strength = 1.0;
         }
 
-        // Momentum crank: slowly decays (drains quickly during a stalling lull)
-        const lullDrain = wind.state === 'lull' ? 28 : 11;
+        // Momentum crank: slowly decays (drains faster during a lull)
+        const lullDrain = wind.state === 'lull' ? (cfg.calm ? 18 : 28) : 11;
         crank.momentum = Math.max(0, crank.momentum - (crank.dragging ? 4 : lullDrain) * dt);
         if (!crank.dragging) {
           crank.angle += (crank.momentum * 0.085) * dt;
